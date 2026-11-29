@@ -1,8 +1,9 @@
 // Package gitlab is the provider for GitLab's AI Gateway proxy, which serves
-// vendor models (Anthropic, for now) through a GitLab personal access token.
+// Anthropic and OpenAI models through a GitLab personal access token.
 //
 // The gateway forwards request and response bodies unchanged, so the chat
-// mapping is a copy of the anthropic provider's. What differs is around it:
+// mapping is a copy of the anthropic provider's (anthropic_*.go) and of the
+// openai provider's (openai_*.go), picked per model. What differs is around it:
 // authentication goes through a short-lived token (see token.go), responses
 // are streamed from the gateway to outlast a timeout in front of it (see
 // stream.go), and the proxy has no models endpoint, so the served models are
@@ -59,7 +60,7 @@ func (p *Provider) Verify(ctx context.Context) error {
 		Model:    models[0].id,
 		Messages: []anthropicMessage{{Role: "user", Content: []interface{}{anthropicTextBlock{Type: "text", Text: "ping"}}}},
 	}
-	if err := client.Post(ctx, "/messages/count_tokens?beta=true", req, nil); err != nil {
+	if err := client.Post(ctx, "/anthropic/v1/messages/count_tokens?beta=true", req, nil); err != nil {
 		return fmt.Errorf("gitlab verification failed: %w", err)
 	}
 	return nil

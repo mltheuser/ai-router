@@ -10,26 +10,40 @@ import (
 	"github.com/mltheuser/ai-router/router/chat"
 )
 
-// model is a model the gateway proxies, with the metadata Anthropic's Models
-// API would report for it.
+// family is the vendor whose API, behind the gateway's proxy for it, serves a
+// model.
+type family int
+
+const (
+	anthropic family = iota
+	openAI
+)
+
+// model is a model the gateway proxies, with the metadata its vendor reports
+// for it.
 type model struct {
 	id            string
+	family        family
 	contextWindow int
 	// maxTokens is the model's output limit, sent as max_tokens when a request
-	// sets none.
+	// sets none. Only Anthropic requires max_tokens; OpenAI models leave it 0.
 	maxTokens int
 }
 
 // models are the models this provider serves. The proxy has no models
 // endpoint, so they are listed by hand: each must be on the gateway's
-// allow-list (the proxy_provider: anthropic entries in ai-assist's
-// ai_gateway/model_selection/models.yml). The limits are Anthropic's, as its
-// Models API reports them; the max_tokens in models.yml is GitLab's default
-// for its own calls and can be lower.
+// allow-list (the proxy_provider entries in ai-assist's
+// ai_gateway/model_selection/models.yml). The limits are the vendors': for
+// Anthropic as its Models API reports them (the max_tokens in models.yml is
+// GitLab's default for its own calls and can be lower); for OpenAI the input
+// window, which is the total context less the 128,000 output tokens.
 var models = []model{
-	{id: "claude-opus-5-5", contextWindow: 1_000_000, maxTokens: 128_000},
-	{id: "claude-fable-5-2", contextWindow: 1_000_000, maxTokens: 128_000},
-	{id: "claude-sonnet-5-5", contextWindow: 1_000_000, maxTokens: 128_000},
+	{id: "claude-opus-5-5", family: anthropic, contextWindow: 1_000_000, maxTokens: 128_000},
+	{id: "claude-fable-5-2", family: anthropic, contextWindow: 1_000_000, maxTokens: 128_000},
+	{id: "claude-sonnet-5-5", family: anthropic, contextWindow: 1_000_000, maxTokens: 128_000},
+	{id: "gpt-6.2-astra", family: openAI, contextWindow: 922_000},
+	{id: "gpt-6.2-sol", family: openAI, contextWindow: 922_000},
+	{id: "gpt-6-luna", family: openAI, contextWindow: 922_000},
 }
 
 // features are the chat features of every listed model.

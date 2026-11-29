@@ -17,10 +17,11 @@ import (
 
 const (
 	gitlabURL = "https://gitlab.com/api/v4"
-	proxyURL  = "https://cloud.gitlab.com/ai/v1/proxy/anthropic/v1"
+	proxyURL  = "https://cloud.gitlab.com/ai/v1/proxy"
 
 	// anthropicVersion is the API version sent in the anthropic-version
-	// header, which the proxy requires and forwards to Anthropic.
+	// header, which the Anthropic proxy requires and forwards to Anthropic.
+	// It goes with every call; the OpenAI proxy drops it.
 	anthropicVersion = "2023-06-01"
 
 	// userAgent is sent explicitly: Cloudflare in front of the gateway blocks
