@@ -18,8 +18,12 @@ func (p *Provider) Chat(ctx context.Context, req *chat.Request) (*chat.Response,
 		return nil, err
 	}
 
-	if m.family == openAI {
+	switch m.family {
+	case openAI:
 		return chatOpenAI(ctx, client, req)
+	case gemini:
+		return chatGemini(ctx, client, req)
+	default:
+		return chatAnthropic(ctx, client, req)
 	}
-	return chatAnthropic(ctx, client, req)
 }

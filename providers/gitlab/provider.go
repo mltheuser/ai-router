@@ -1,9 +1,11 @@
 // Package gitlab is the provider for GitLab's AI Gateway proxy, which serves
-// Anthropic and OpenAI models through a GitLab personal access token.
+// Anthropic, OpenAI and Gemini models through a GitLab personal access token.
 //
 // The gateway forwards request and response bodies unchanged, so the chat
-// mapping is a copy of the anthropic provider's (anthropic_*.go) and of the
-// openai provider's (openai_*.go), picked per model. What differs is around it:
+// mapping is a copy of the anthropic provider's (anthropic_*.go), the openai
+// provider's (openai_*.go) and the gemini provider's (gemini_*.go; Gemini is
+// reached through Vertex AI, which takes the same body without its store
+// field), picked per model. What differs is around it:
 // authentication goes through a short-lived token (see token.go), responses
 // are streamed from the gateway to outlast a timeout in front of it (see
 // stream.go), and the proxy has no models endpoint, so the served models are

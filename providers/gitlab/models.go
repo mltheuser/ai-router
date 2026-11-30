@@ -17,6 +17,7 @@ type family int
 const (
 	anthropic family = iota
 	openAI
+	gemini
 )
 
 // model is a model the gateway proxies, with the metadata its vendor reports
@@ -26,7 +27,7 @@ type model struct {
 	family        family
 	contextWindow int
 	// maxTokens is the model's output limit, sent as max_tokens when a request
-	// sets none. Only Anthropic requires max_tokens; OpenAI models leave it 0.
+	// sets none. Only Anthropic requires max_tokens; other models leave it 0.
 	maxTokens int
 }
 
@@ -36,7 +37,8 @@ type model struct {
 // ai_gateway/model_selection/models.yml). The limits are the vendors': for
 // Anthropic as its Models API reports them (the max_tokens in models.yml is
 // GitLab's default for its own calls and can be lower); for OpenAI the input
-// window, which is the total context less the 128,000 output tokens.
+// window, which is the total context less the 128,000 output tokens; for
+// Gemini the inputTokenLimit its models endpoint reports.
 var models = []model{
 	{id: "claude-opus-5-5", family: anthropic, contextWindow: 1_000_000, maxTokens: 128_000},
 	{id: "claude-fable-5-2", family: anthropic, contextWindow: 1_000_000, maxTokens: 128_000},
@@ -44,6 +46,10 @@ var models = []model{
 	{id: "gpt-6.2-astra", family: openAI, contextWindow: 922_000},
 	{id: "gpt-6.2-sol", family: openAI, contextWindow: 922_000},
 	{id: "gpt-6-luna", family: openAI, contextWindow: 922_000},
+	{id: "gemini-4-carbon", family: gemini, contextWindow: 1_048_576},
+	{id: "gemini-4-argon", family: gemini, contextWindow: 1_048_576},
+	{id: "gemini-4-neon", family: gemini, contextWindow: 1_048_576},
+	{id: "gemini-4-hydrogen", family: gemini, contextWindow: 1_048_576},
 }
 
 // features are the chat features of every listed model.
