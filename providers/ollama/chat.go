@@ -143,6 +143,8 @@ func wrapTools(tools []chat.ToolDefinition) []ollamaToolDefinition {
 
 func toOllamaMessages(messages []chat.Message) []ollamaRequestMessage {
 	result := make([]ollamaRequestMessage, len(messages))
+	// IDs repeat from one assistant message to the next.
+	toolNames := map[string]string{}
 	for i, m := range messages {
 		om := ollamaRequestMessage{
 			Role:    string(m.Role),
@@ -153,6 +155,7 @@ func toOllamaMessages(messages []chat.Message) []ollamaRequestMessage {
 		switch m.Role {
 		case chat.RoleAssistant:
 			for _, tc := range m.ToolCalls {
+				toolNames[tc.ID] = tc.Function.Name
 				idx, _ := strconv.Atoi(tc.ID) // synthetic IDs are stringified indices
 				om.ToolCalls = append(om.ToolCalls, ollamaRequestToolCall{
 					Type: "function",
@@ -164,9 +167,7 @@ func toOllamaMessages(messages []chat.Message) []ollamaRequestMessage {
 				})
 			}
 		case chat.RoleTool:
-			if m.ToolCallID != "" {
-				om.ToolName = findToolName(messages, m.ToolCallID)
-			}
+			om.ToolName = toolNames[m.ToolCallID]
 		}
 
 		result[i] = om
@@ -225,17 +226,4 @@ func mapFinishReason(doneReason string) chat.FinishReason {
 	default:
 		return chat.FinishReasonStop
 	}
-}
-
-// findToolName searches backwards through messages for the tool call matching
-// the given ID and returns its function name.
-func findToolName(messages []chat.Message, toolCallID string) string {
-	for j := len(messages) - 1; j >= 0; j-- {
-		for _, tc := range messages[j].ToolCalls {
-			if tc.ID == toolCallID {
-				return tc.Function.Name
-			}
-		}
-	}
-	return ""
 }
