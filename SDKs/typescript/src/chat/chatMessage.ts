@@ -10,6 +10,8 @@ export interface ChatMessage {
   content: ContentPart[];
   /** The model's reasoning trace, on an assistant message. */
   reasoning_content?: string;
+  /** The provider's opaque proof of that reasoning; it may reject a conversation that lacks or alters it. */
+  reasoning_signature?: string;
   /** The tools the model calls, on an assistant message; each needs a tool message answering it. */
   tool_calls?: ToolCall[];
   /** The {@link ToolCall.id} a tool message answers. */

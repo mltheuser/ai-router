@@ -14,6 +14,8 @@ public data class ChatMessage(
     val content: List<ContentPart>,
     /** The model's reasoning trace, on an assistant message. */
     @SerialName("reasoning_content") val reasoningContent: String? = null,
+    /** The provider's opaque proof of that reasoning; it may reject a conversation that lacks or alters it. */
+    @SerialName("reasoning_signature") val reasoningSignature: String? = null,
     /** The tools the model calls, on an assistant message; each needs a tool message answering it. */
     @SerialName("tool_calls") val toolCalls: List<ToolCall> = emptyList(),
     /** The [ToolCall.id] a tool message answers. */

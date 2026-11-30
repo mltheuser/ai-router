@@ -146,15 +146,22 @@ func ImagesFromContent(parts []ContentPart) []string {
 // Message represents a message in a chat conversation.
 // Different roles use different subsets of fields:
 //   - user/system:  Role + Content (text-only or multimodal)
-//   - assistant:    Role + Content (+ ReasoningContent, ToolCalls); Content is
-//     empty when the model wrote no text, e.g. when it only calls tools
+//   - assistant:    Role + Content (+ ReasoningContent, ReasoningSignature,
+//     ToolCalls); Content is empty when the model wrote no text, e.g. when it
+//     only calls tools
 //   - tool:         Role + Content + ToolCallID
+//
+// An assistant message goes back into the conversation exactly as the router
+// returned it: ReasoningSignature is the provider's opaque proof of the
+// reasoning behind the message, and a provider may reject a conversation in
+// which it is missing or altered.
 type Message struct {
-	Role             Role          `json:"role"`
-	Content          []ContentPart `json:"content"`
-	ReasoningContent string        `json:"reasoning_content,omitempty"`
-	ToolCalls        []ToolCall    `json:"tool_calls,omitempty"`   // assistant only
-	ToolCallID       string        `json:"tool_call_id,omitempty"` // tool result only
+	Role               Role          `json:"role"`
+	Content            []ContentPart `json:"content"`
+	ReasoningContent   string        `json:"reasoning_content,omitempty"`
+	ReasoningSignature string        `json:"reasoning_signature,omitempty"`
+	ToolCalls          []ToolCall    `json:"tool_calls,omitempty"`   // assistant only
+	ToolCallID         string        `json:"tool_call_id,omitempty"` // tool result only
 }
 
 // Response is the body of a successful POST /v1/chat response.
@@ -169,7 +176,8 @@ type Response struct {
 // Usage reports the tokens a request consumed.
 type Usage struct {
 	// PromptTokens is the whole prompt, cached tokens included.
-	PromptTokens     int `json:"prompt_tokens"`
+	PromptTokens int `json:"prompt_tokens"`
+	// CompletionTokens is everything generated, reasoning tokens included.
 	CompletionTokens int `json:"completion_tokens"`
 	TotalTokens      int `json:"total_tokens"`
 	ReasoningTokens  int `json:"reasoning_tokens"`

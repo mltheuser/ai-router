@@ -1,0 +1,28 @@
+# Gemini's /models endpoint lists every model the key can use, with its
+# context window and whether it thinks, but without its other capabilities or
+# its pricing. This file supplies that metadata for the chat models we serve.
+# A listed model that does not appear here is not offered.
+#
+# Prices are USD per million tokens on the paid Standard tier, for text and
+# image input; output includes thinking tokens.
+
+chat:
+  gemini-4-carbon:
+    features: [tools, vision, structured_output]
+    cost_per_m_input: 4.00
+    cost_per_m_output: 20.00
+
+  gemini-4-argon:
+    features: [tools, vision, structured_output]
+    cost_per_m_input: 4.00
+    cost_per_m_output: 20.00
+
+  gemini-4-neon:
+    features: [tools, vision, structured_output]
+    cost_per_m_input: 3.00
+    cost_per_m_output: 15.00
+
+  gemini-4-hydrogen:
+    features: [tools, vision, structured_output]
+    cost_per_m_input: 1.50
+    cost_per_m_output: 7.50
