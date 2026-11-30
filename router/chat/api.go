@@ -152,9 +152,8 @@ func ImagesFromContent(parts []ContentPart) []string {
 //   - tool:         Role + Content + ToolCallID
 //
 // An assistant message goes back into the conversation exactly as the router
-// returned it: ReasoningSignature is the provider's opaque proof of the
-// reasoning behind the message, and a provider may reject a conversation in
-// which it is missing or altered.
+// returned it: ReasoningSignature is opaque provider state, and a provider may
+// reject a conversation in which it is missing or altered.
 type Message struct {
 	Role               Role          `json:"role"`
 	Content            []ContentPart `json:"content"`

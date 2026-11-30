@@ -6,85 +6,51 @@ import (
 	"github.com/mltheuser/ai-router/router/chat"
 )
 
-type interactionRequest struct {
-	Model string `json:"model"`
-	// Store is always false: every request replays the full history.
+type generateContentRequest struct {
+	// Store is always false: it keeps conversations out of the project's request log.
 	Store             bool             `json:"store"`
-	SystemInstruction string           `json:"system_instruction,omitempty"`
-	Input             []interface{}    `json:"input"`
-	Tools             []functionTool   `json:"tools,omitempty"`
-	GenerationConfig  generationConfig `json:"generation_config"`
-	ResponseFormat    *responseFormat  `json:"response_format,omitempty"`
+	SystemInstruction *content         `json:"systemInstruction,omitempty"`
+	Contents          []content        `json:"contents"`
+	Tools             []tool           `json:"tools,omitempty"`
+	GenerationConfig  generationConfig `json:"generationConfig"`
+}
+
+type tool struct {
+	FunctionDeclarations []functionDeclaration `json:"functionDeclarations"`
+}
+
+type functionDeclaration struct {
+	Name                 string                 `json:"name"`
+	Description          string                 `json:"description,omitempty"`
+	ParametersJSONSchema map[string]interface{} `json:"parametersJsonSchema,omitempty"`
 }
 
 type generationConfig struct {
-	ThinkingLevel     string `json:"thinking_level"`
-	ThinkingSummaries string `json:"thinking_summaries"`
-	MaxOutputTokens   *int   `json:"max_output_tokens,omitempty"`
+	ThinkingConfig     thinkingConfig         `json:"thinkingConfig"`
+	MaxOutputTokens    *int                   `json:"maxOutputTokens,omitempty"`
+	ResponseMimeType   string                 `json:"responseMimeType,omitempty"`
+	ResponseJSONSchema map[string]interface{} `json:"responseJsonSchema,omitempty"`
 }
 
-type functionTool struct {
-	Type        string                 `json:"type"`
-	Name        string                 `json:"name"`
-	Description string                 `json:"description,omitempty"`
-	Parameters  map[string]interface{} `json:"parameters,omitempty"`
+type thinkingConfig struct {
+	ThinkingLevel   string `json:"thinkingLevel"`
+	IncludeThoughts bool   `json:"includeThoughts"`
 }
 
-type responseFormat struct {
-	Type     string                 `json:"type"`
-	MimeType string                 `json:"mime_type"`
-	Schema   map[string]interface{} `json:"schema,omitempty"`
-}
-
-type contentStep struct {
-	Type    string         `json:"type"`
-	Content []contentBlock `json:"content"`
-}
-
-// contentBlock has Text set for type text, MimeType and Data for type image.
-type contentBlock struct {
-	Type     string `json:"type"`
-	Text     string `json:"text,omitempty"`
-	MimeType string `json:"mime_type,omitempty"`
-	Data     string `json:"data,omitempty"`
-}
-
-type thoughtStep struct {
-	Type      string         `json:"type"`
-	Signature string         `json:"signature"`
-	Summary   []contentBlock `json:"summary,omitempty"`
-}
-
-type functionCallStep struct {
-	Type      string                 `json:"type"`
-	ID        string                 `json:"id"`
-	Name      string                 `json:"name"`
-	Arguments map[string]interface{} `json:"arguments"`
-}
-
-type functionResultStep struct {
-	Type   string         `json:"type"`
-	CallID string         `json:"call_id"`
-	Name   string         `json:"name"`
-	Result []contentBlock `json:"result"`
-}
-
-// toInteractionRequest turns the shared messages into Gemini's flat list of
-// steps, in which reasoning, text, tool calls and tool results are steps of
-// their own.
-func toInteractionRequest(req *chat.Request) *interactionRequest {
-	gReq := &interactionRequest{
-		Model: req.Model,
+func toGenerateContentRequest(req *chat.Request) *generateContentRequest {
+	gReq := &generateContentRequest{
 		Store: false,
 		GenerationConfig: generationConfig{
-			ThinkingLevel:     thinkingLevel(req.ReasoningEffort),
-			ThinkingSummaries: "auto",
-			MaxOutputTokens:   req.MaxTokens,
+			ThinkingConfig: thinkingConfig{
+				ThinkingLevel:   thinkingLevel(req.ReasoningEffort),
+				IncludeThoughts: true,
+			},
+			MaxOutputTokens: req.MaxTokens,
 		},
 	}
 
 	var system []string
-	// A function_result must name its tool, which a shared tool message does not.
+	// A functionResponse must name its tool, which a shared tool message does not.
 	toolNames := map[string]string{}
 	for _, m := range req.Messages {
 		switch m.Role {
@@ -96,35 +62,33 @@ func toInteractionRequest(req *chat.Request) *interactionRequest {
 			for _, tc := range m.ToolCalls {
 				toolNames[tc.ID] = tc.Function.Name
 			}
-			gReq.Input = append(gReq.Input, assistantSteps(m)...)
+			gReq.Contents = append(gReq.Contents, content{Role: "model", Parts: modelParts(m)})
 		case chat.RoleTool:
-			gReq.Input = append(gReq.Input, functionResultStep{
-				Type:   "function_result",
-				CallID: m.ToolCallID,
-				Name:   toolNames[m.ToolCallID],
-				Result: contentBlocks(m.Content),
-			})
+			result := part{FunctionResponse: toolResult(m, toolNames[m.ToolCallID])}
+			gReq.Contents = append(gReq.Contents, content{Role: "user", Parts: []part{result}})
 		case chat.RoleUser:
-			gReq.Input = append(gReq.Input, contentStep{Type: "user_input", Content: contentBlocks(m.Content)})
+			gReq.Contents = append(gReq.Contents, content{Role: "user", Parts: contentParts(m.Content)})
 		}
 	}
-	gReq.SystemInstruction = strings.Join(system, "\n\n")
+	if len(system) > 0 {
+		gReq.SystemInstruction = &content{Parts: []part{{Text: strings.Join(system, "\n\n")}}}
+	}
 
-	for _, t := range req.Tools {
-		gReq.Tools = append(gReq.Tools, functionTool{
-			Type:        "function",
-			Name:        t.Name,
-			Description: t.Description,
-			Parameters:  t.Parameters,
-		})
+	if len(req.Tools) > 0 {
+		declarations := make([]functionDeclaration, len(req.Tools))
+		for i, t := range req.Tools {
+			declarations[i] = functionDeclaration{
+				Name:                 t.Name,
+				Description:          t.Description,
+				ParametersJSONSchema: t.Parameters,
+			}
+		}
+		gReq.Tools = []tool{{FunctionDeclarations: declarations}}
 	}
 
 	if rf := req.ResponseFormat; rf != nil && rf.Type == chat.ResponseFormatJSONSchema && rf.JSONSchema != nil {
-		gReq.ResponseFormat = &responseFormat{
-			Type:     "text",
-			MimeType: "application/json",
-			Schema:   rf.JSONSchema.Schema,
-		}
+		gReq.GenerationConfig.ResponseMimeType = "application/json"
+		gReq.GenerationConfig.ResponseJSONSchema = rf.JSONSchema.Schema
 	}
 
 	// Sampling parameters are never forwarded: Gemini rejects the penalties
@@ -133,62 +97,61 @@ func toInteractionRequest(req *chat.Request) *interactionRequest {
 	return gReq
 }
 
-// Gemini cannot switch thinking off; "minimal" is its lowest level.
+// Gemini cannot switch thinking off; "MINIMAL" is its lowest level.
 func thinkingLevel(effort chat.ReasoningEffort) string {
 	if effort == chat.ReasoningEffortNone {
-		return "minimal"
+		return "MINIMAL"
 	}
-	return string(effort)
+	return strings.ToUpper(string(effort))
 }
 
-// assistantSteps replays a message in the order Gemini generated it. Gemini
-// rejects the current turn's tool calls unless its signed thought precedes them.
-func assistantSteps(m chat.Message) []interface{} {
-	var steps []interface{}
-	if m.ReasoningSignature != "" {
-		steps = append(steps, thoughtStep{
-			Type:      "thought",
-			Signature: m.ReasoningSignature,
-			Summary:   textBlocks(m.ReasoningContent),
-		})
+// modelParts replays an assistant message in the order Gemini generates it:
+// reasoning, answer text, function calls.
+func modelParts(m chat.Message) []part {
+	var parts []part
+	if m.ReasoningContent != "" {
+		parts = append(parts, part{Text: m.ReasoningContent, Thought: true})
 	}
-	if text := chat.TextFromContent(m.Content); text != "" {
-		steps = append(steps, contentStep{Type: "model_output", Content: textBlocks(text)})
-	}
+	parts = append(parts, contentParts(m.Content)...)
 	for _, tc := range m.ToolCalls {
-		args := tc.Function.Arguments
-		if args == nil {
-			args = map[string]interface{}{}
+		parts = append(parts, part{FunctionCall: &functionCall{
+			ID:   tc.ID,
+			Name: tc.Function.Name,
+			Args: arguments(tc.Function.Arguments),
+		}})
+	}
+	if i := signedPart(parts); i >= 0 {
+		parts[i].ThoughtSignature = m.ReasoningSignature
+	}
+	return parts
+}
+
+func toolResult(m chat.Message, toolName string) *functionResponse {
+	result := &functionResponse{ID: m.ToolCallID, Name: toolName, Response: map[string]string{}}
+	if text := chat.TextFromContent(m.Content); text != "" {
+		result.Response["output"] = text
+	}
+	for _, p := range contentParts(m.Content) {
+		if p.InlineData != nil {
+			result.Parts = append(result.Parts, p)
 		}
-		steps = append(steps, functionCallStep{
-			Type:      "function_call",
-			ID:        tc.ID,
-			Name:      tc.Function.Name,
-			Arguments: args,
-		})
 	}
-	return steps
+	return result
 }
 
-func textBlocks(text string) []contentBlock {
-	if text == "" {
-		return nil
-	}
-	return []contentBlock{{Type: "text", Text: text}}
-}
-
-// contentBlocks leaves out empty text parts: Gemini rejects them.
-func contentBlocks(parts []chat.ContentPart) []contentBlock {
-	blocks := make([]contentBlock, 0, len(parts))
+// contentParts leaves out empty text parts: they would encode as a part
+// without data.
+func contentParts(parts []chat.ContentPart) []part {
+	result := make([]part, 0, len(parts))
 	for _, p := range parts {
 		switch p.Type {
 		case chat.ContentPartText:
 			if p.Text != "" {
-				blocks = append(blocks, contentBlock{Type: "text", Text: p.Text})
+				result = append(result, part{Text: p.Text})
 			}
 		case chat.ContentPartImage:
-			blocks = append(blocks, contentBlock{Type: "image", MimeType: p.MimeType, Data: p.Base64Data})
+			result = append(result, part{InlineData: &inlineData{MimeType: p.MimeType, Data: p.Base64Data}})
 		}
 	}
-	return blocks
+	return result
 }

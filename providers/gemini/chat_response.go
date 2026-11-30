@@ -7,94 +7,101 @@ import (
 	"github.com/mltheuser/ai-router/router/chat"
 )
 
-type interaction struct {
-	Model  string            `json:"model"`
-	Status string            `json:"status"`
-	Steps  []interactionStep `json:"steps"`
-	Usage  interactionUsage  `json:"usage"`
+type generateContentResponse struct {
+	Candidates     []candidate `json:"candidates"`
+	PromptFeedback struct {
+		BlockReason string `json:"blockReason"`
+	} `json:"promptFeedback"`
+	UsageMetadata usageMetadata `json:"usageMetadata"`
+	ModelVersion  string        `json:"modelVersion"`
 }
 
-// interactionStep flattens the consumed step variants: thought (Signature,
-// Summary), model_output (Content) and function_call (ID, Name, Arguments).
-type interactionStep struct {
-	Type      string                 `json:"type"`
-	Signature string                 `json:"signature"`
-	Summary   []contentBlock         `json:"summary"`
-	Content   []contentBlock         `json:"content"`
-	ID        string                 `json:"id"`
-	Name      string                 `json:"name"`
-	Arguments map[string]interface{} `json:"arguments"`
+type candidate struct {
+	Content      content `json:"content"`
+	FinishReason string  `json:"finishReason"`
 }
 
-// total_input_tokens includes cached tokens; total_output_tokens excludes
+// promptTokenCount includes cached tokens; candidatesTokenCount excludes
 // thought tokens.
-type interactionUsage struct {
-	TotalInputTokens   int `json:"total_input_tokens"`
-	TotalCachedTokens  int `json:"total_cached_tokens"`
-	TotalOutputTokens  int `json:"total_output_tokens"`
-	TotalThoughtTokens int `json:"total_thought_tokens"`
-	TotalTokens        int `json:"total_tokens"`
+type usageMetadata struct {
+	PromptTokenCount        int `json:"promptTokenCount"`
+	CachedContentTokenCount int `json:"cachedContentTokenCount"`
+	CandidatesTokenCount    int `json:"candidatesTokenCount"`
+	ThoughtsTokenCount      int `json:"thoughtsTokenCount"`
+	TotalTokenCount         int `json:"totalTokenCount"`
 }
 
-func mapInteraction(gResp *interaction) (*chat.Response, error) {
+func mapGenerateContentResponse(gResp *generateContentResponse) (*chat.Response, error) {
+	usage := gResp.UsageMetadata
 	resp := chat.Response{
-		Model: gResp.Model,
+		Model: gResp.ModelVersion,
 		Usage: chat.Usage{
-			PromptTokens:     gResp.Usage.TotalInputTokens,
-			CompletionTokens: gResp.Usage.TotalOutputTokens + gResp.Usage.TotalThoughtTokens,
-			TotalTokens:      gResp.Usage.TotalTokens,
-			ReasoningTokens:  gResp.Usage.TotalThoughtTokens,
-			CacheReadTokens:  gResp.Usage.TotalCachedTokens,
+			PromptTokens:     usage.PromptTokenCount,
+			CompletionTokens: usage.CandidatesTokenCount + usage.ThoughtsTokenCount,
+			TotalTokens:      usage.TotalTokenCount,
+			ReasoningTokens:  usage.ThoughtsTokenCount,
+			CacheReadTokens:  usage.CachedContentTokenCount,
 		},
-		Message: chat.Message{Role: chat.RoleAssistant},
+		Message: chat.Message{Role: chat.RoleAssistant, Content: chat.TextContent("")},
 	}
 
-	var text string
-	thoughts := 0
-	for _, step := range gResp.Steps {
-		switch step.Type {
-		case "thought":
-			if thoughts++; thoughts > 1 {
-				return nil, httpx.NewError(http.StatusBadGateway,
-					"the Gemini response has several thought steps; a chat message carries one reasoning signature")
+	// Gemini answers a blocked prompt with a reason instead of a candidate.
+	if len(gResp.Candidates) == 0 {
+		if gResp.PromptFeedback.BlockReason == "" {
+			return nil, untranslatable("it has no candidate")
+		}
+		resp.FinishReason = chat.FinishReason(gResp.PromptFeedback.BlockReason)
+		return &resp, nil
+	}
+
+	parts := gResp.Candidates[0].Content.Parts
+	signed := signedPart(parts)
+	for i, p := range parts {
+		if p.ThoughtSignature != "" {
+			if i != signed {
+				return nil, untranslatable("its thought signature is not on the first function call or the last text")
 			}
-			resp.Message.ReasoningSignature = step.Signature
-			resp.Message.ReasoningContent = blocksText(step.Summary)
-		case "model_output":
-			text += blocksText(step.Content)
-		case "function_call":
+			resp.Message.ReasoningSignature = p.ThoughtSignature
+		}
+		switch {
+		case p.FunctionCall != nil:
+			if p.FunctionCall.ID == "" {
+				return nil, untranslatable("a function call has no id")
+			}
 			resp.Message.ToolCalls = append(resp.Message.ToolCalls, chat.ToolCall{
-				ID:       step.ID,
-				Function: chat.ToolCallFunction{Name: step.Name, Arguments: step.Arguments},
+				ID: p.FunctionCall.ID,
+				Function: chat.ToolCallFunction{
+					Name:      p.FunctionCall.Name,
+					Arguments: arguments(p.FunctionCall.Args),
+				},
 			})
+		case p.Thought:
+			resp.Message.ReasoningContent += p.Text
+		case p.Text != "":
+			resp.Message.Content = append(resp.Message.Content, chat.ContentPart{Type: chat.ContentPartText, Text: p.Text})
 		}
 	}
 
-	resp.Message.Content = chat.TextContent(text)
-	resp.FinishReason = mapFinishReason(gResp.Status, len(resp.Message.ToolCalls) > 0)
+	resp.FinishReason = mapFinishReason(gResp.Candidates[0].FinishReason, len(resp.Message.ToolCalls) > 0)
 
 	return &resp, nil
 }
 
-func blocksText(blocks []contentBlock) string {
-	var text string
-	for _, b := range blocks {
-		text += b.Text
-	}
-	return text
+func untranslatable(why string) *httpx.Error {
+	return httpx.NewError(http.StatusBadGateway, "the Gemini response cannot become a chat message: "+why)
 }
 
-// mapFinishReason derives the finish reason from Gemini's status. A status
-// with no shared counterpart is forwarded as is.
-func mapFinishReason(status string, hasToolCalls bool) chat.FinishReason {
+// mapFinishReason forwards a reason with no shared counterpart as is. Gemini
+// reports STOP for tool calls too.
+func mapFinishReason(reason string, hasToolCalls bool) chat.FinishReason {
 	switch {
-	case status == "incomplete":
+	case reason == "MAX_TOKENS":
 		return chat.FinishReasonLength
-	case hasToolCalls && (status == "completed" || status == "requires_action"):
+	case reason == "STOP" && hasToolCalls:
 		return chat.FinishReasonToolCalls
-	case status == "completed":
+	case reason == "STOP":
 		return chat.FinishReasonStop
 	default:
-		return chat.FinishReason(status)
+		return chat.FinishReason(reason)
 	}
 }
