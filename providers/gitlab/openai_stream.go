@@ -3,9 +3,7 @@ package gitlab
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/mltheuser/ai-router/httpx"
@@ -31,9 +29,6 @@ type responsesStreamEvent struct {
 // its terminal event carries.
 func postResponses(ctx context.Context, client *httpx.Client, oReq *responsesRequest) (*responsesResponse, error) {
 	body, err := client.PostBytes(ctx, "/openai/v1/responses", responsesStreamingRequest{responsesRequest: oReq, Stream: true})
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return nil, cutOff()
-	}
 	if err != nil {
 		return nil, err
 	}

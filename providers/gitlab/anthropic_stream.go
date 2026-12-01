@@ -3,9 +3,7 @@ package gitlab
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 
@@ -44,9 +42,6 @@ type streamDelta struct {
 // stream adds up to.
 func postMessages(ctx context.Context, client *httpx.Client, aReq *anthropicChatRequest) (*anthropicChatResponse, error) {
 	body, err := client.PostBytes(ctx, "/anthropic/v1/messages", streamingRequest{anthropicChatRequest: aReq, Stream: true})
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return nil, cutOff()
-	}
 	if err != nil {
 		return nil, err
 	}

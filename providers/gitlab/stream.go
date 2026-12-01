@@ -43,9 +43,8 @@ func events(body []byte) func(yield func([]byte) bool) {
 	}
 }
 
-// cutOff is the error for a stream that ended before the response did: the
-// gateway closes a request at its 240-second limit without an error event.
+// cutOff is the error for a stream that ended before its final event. The
+// gateway ends a response this way, without an error, about 240 seconds in.
 func cutOff() error {
-	return httpx.NewError(http.StatusGatewayTimeout,
-		"the GitLab gateway ended the response before it was complete; it allows a request at most 240 seconds")
+	return httpx.NewError(http.StatusBadGateway, "the GitLab gateway ended the response before it was complete")
 }

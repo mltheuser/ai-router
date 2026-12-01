@@ -3,9 +3,7 @@ package gitlab
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 
@@ -26,9 +24,6 @@ func postGenerateContent(ctx context.Context, client *httpx.Client, model string
 	path := "/vertex-ai/v1/projects/ai-router/locations/global/publishers/google/models/" +
 		url.PathEscape(model) + ":streamGenerateContent?alt=sse"
 	body, err := client.PostBytes(ctx, path, gReq)
-	if errors.Is(err, io.ErrUnexpectedEOF) {
-		return nil, cutOff()
-	}
 	if err != nil {
 		return nil, err
 	}
