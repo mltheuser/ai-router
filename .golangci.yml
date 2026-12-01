@@ -9,7 +9,19 @@ linters:
     - unparam
     - unconvert
     - misspell
+    - depguard
   settings:
+    depguard:
+      rules:
+        providers-share-no-code:
+          list-mode: lax
+          files:
+            - "**/providers/**"
+          deny:
+            - pkg: github.com/mltheuser/ai-router/providers
+              desc: providers share no code
+          allow:
+            - github.com/mltheuser/ai-router/providers/gitlab/internal
     revive:
       rules:
         # The interfaces (router.Provider, each use case's Provider,
