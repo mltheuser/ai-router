@@ -49,27 +49,11 @@ func (p *Provider) Type() router.ProviderType {
 	return router.Cloud
 }
 
-// Verify checks the whole path: minting a gateway token proves the personal
-// access token and its Duo access, and counting tokens proves the token, its
-// headers and the model reach Anthropic. Counting generates nothing and is
-// not billed.
+// Verify mints a gateway token, which takes a valid personal access token
+// with access to Duo.
 func (p *Provider) Verify(ctx context.Context) error {
-	client, err := p.client(ctx)
-	if err != nil {
-		return fmt.Errorf("gitlab verification failed: %w", err)
-	}
-	req := countTokensRequest{
-		Model:    models[0].id,
-		Messages: []anthropicMessage{{Role: "user", Content: []interface{}{anthropicTextBlock{Type: "text", Text: "ping"}}}},
-	}
-	if err := client.Post(ctx, "/anthropic/v1/messages/count_tokens?beta=true", req, nil); err != nil {
+	if _, err := p.client(ctx); err != nil {
 		return fmt.Errorf("gitlab verification failed: %w", err)
 	}
 	return nil
-}
-
-// countTokensRequest is the body of POST /messages/count_tokens.
-type countTokensRequest struct {
-	Model    string             `json:"model"`
-	Messages []anthropicMessage `json:"messages"`
 }

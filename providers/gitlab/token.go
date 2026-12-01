@@ -80,6 +80,10 @@ func (p *Provider) mint(ctx context.Context) (*session, error) {
 	if resp.Token == "" || resp.ExpiresAt == 0 {
 		return nil, httpx.NewError(http.StatusBadGateway, "minting a gateway token: the response has no token or expiry")
 	}
+	expiresAt := time.Unix(resp.ExpiresAt, 0)
+	if !expiresAt.After(time.Now()) {
+		return nil, httpx.NewError(http.StatusBadGateway, "minting a gateway token: the token has already expired")
+	}
 
 	// Every returned header is sent verbatim: the gateway enforces several of
 	// them and rejects the request without them.
@@ -94,6 +98,6 @@ func (p *Provider) mint(ctx context.Context) (*session, error) {
 	)
 	return &session{
 		client:    httpx.NewClient(proxyURL, opts...),
-		expiresAt: time.Unix(resp.ExpiresAt, 0),
+		expiresAt: expiresAt,
 	}, nil
 }
