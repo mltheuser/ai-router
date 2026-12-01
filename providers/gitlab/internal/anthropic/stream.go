@@ -1,24 +1,21 @@
-package gitlab
+package anthropic
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
 
 	"github.com/mltheuser/ai-router/httpx"
+	"github.com/mltheuser/ai-router/providers/gitlab/internal/sse"
+	"github.com/mltheuser/ai-router/router/chat"
 )
 
-// streamingRequest is the request with stream set. Embedding keeps the copied
-// request type unchanged: its fields are marshaled into the same object.
 type streamingRequest struct {
 	*anthropicChatRequest
 	Stream bool `json:"stream"`
 }
 
-// streamEvent is one server-sent event of a streamed Messages response,
-// flattened over every event type.
 type streamEvent struct {
 	Type         string                  `json:"type"`
 	Message      *anthropicChatResponse  `json:"message"`
@@ -29,7 +26,6 @@ type streamEvent struct {
 	Error        json.RawMessage         `json:"error"`
 }
 
-// streamDelta flattens the delta of content_block_delta and message_delta.
 type streamDelta struct {
 	Type        string `json:"type"`
 	Text        string `json:"text"`
@@ -38,26 +34,32 @@ type streamDelta struct {
 	StopReason  string `json:"stop_reason"`
 }
 
-// postMessages sends aReq to /messages as a stream and returns the message the
-// stream adds up to.
-func postMessages(ctx context.Context, client *httpx.Client, aReq *anthropicChatRequest) (*anthropicChatResponse, error) {
-	body, err := client.PostBytes(ctx, "/anthropic/v1/messages", streamingRequest{anthropicChatRequest: aReq, Stream: true})
+// Request is the body of a streamed Messages call. Anthropic requires
+// max_tokens: the request's own, or else the model's output limit.
+func Request(req *chat.Request, outputLimit int) any {
+	maxTokens := outputLimit
+	if req.MaxTokens != nil {
+		maxTokens = *req.MaxTokens
+	}
+	return streamingRequest{anthropicChatRequest: toAnthropicRequest(req, maxTokens), Stream: true}
+}
+
+func Response(stream []byte) (*chat.Response, error) {
+	msg, err := assemble(stream)
 	if err != nil {
 		return nil, err
 	}
-	return assemble(body)
+	return mapAnthropicResponse(msg), nil
 }
 
-// assemble rebuilds the message from the stream's events, in the shape of a
-// non-streamed response.
-func assemble(body []byte) (*anthropicChatResponse, error) {
+func assemble(stream []byte) (*anthropicChatResponse, error) {
 	var (
 		msg      *anthropicChatResponse
 		inputs   = map[int]*strings.Builder{}
 		complete bool
 	)
 
-	for data := range events(body) {
+	for data := range sse.Events(stream) {
 		var ev streamEvent
 		if err := json.Unmarshal(data, &ev); err != nil {
 			return nil, fmt.Errorf("parsing stream event: %w", err)
@@ -114,7 +116,7 @@ func assemble(body []byte) (*anthropicChatResponse, error) {
 	}
 
 	if msg == nil || !complete {
-		return nil, cutOff()
+		return nil, sse.Incomplete()
 	}
 	// A tool call's input arrives as JSON fragments; the start event carries
 	// only an empty object.

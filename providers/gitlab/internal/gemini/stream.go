@@ -1,37 +1,25 @@
-package gitlab
+package gemini
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/mltheuser/ai-router/httpx"
+	"github.com/mltheuser/ai-router/providers/gitlab/internal/sse"
+	"github.com/mltheuser/ai-router/router/chat"
 )
 
-// geminiStreamChunk is one server-sent event of a streamed generateContent
-// response: a partial response, or an error.
-type geminiStreamChunk struct {
+type streamChunk struct {
 	generateContentResponse
 	Error json.RawMessage `json:"error"`
 }
 
-// postGenerateContent sends gReq to the Vertex AI proxy as a stream and
-// returns the response its chunks add up to. Vertex AI takes the project and
-// location in the path; the gateway replaces both with its own.
-func postGenerateContent(ctx context.Context, client *httpx.Client, model string, gReq *generateContentRequest) (*generateContentResponse, error) {
-	path := "/vertex-ai/v1/projects/ai-router/locations/global/publishers/google/models/" +
-		url.PathEscape(model) + ":streamGenerateContent?alt=sse"
-	body, err := client.PostBytes(ctx, path, gReq)
-	if err != nil {
-		return nil, err
-	}
-
+func Response(stream []byte) (*chat.Response, error) {
 	resp := &generateContentResponse{}
 	complete := false
-	for data := range events(body) {
-		var chunk geminiStreamChunk
+	for data := range sse.Events(stream) {
+		var chunk streamChunk
 		if err := json.Unmarshal(data, &chunk); err != nil {
 			return nil, fmt.Errorf("parsing stream chunk: %w", err)
 		}
@@ -68,18 +56,16 @@ func postGenerateContent(ctx context.Context, client *httpx.Client, model string
 	}
 
 	if !complete {
-		return nil, cutOff()
+		return nil, sse.Incomplete()
 	}
-	return resp, nil
+	return mapGenerateContentResponse(resp)
 }
 
-// appendStreamedPart adds a streamed part, joining text to the text before it
-// so the parts match a non-streamed response. A text, reasoning or answer,
-// arrives in pieces, and its thought signature comes last, often on an empty
-// piece of its own.
+// appendStreamedPart joins a piece of text to the text before it, so the
+// parts match a non-streamed response. A text's thought signature comes last,
+// often on an empty piece of its own, and closes the part.
 func appendStreamedPart(parts []part, p part) []part {
-	isText := p.FunctionCall == nil && p.FunctionResponse == nil && p.InlineData == nil
-	if !isText {
+	if !isText(p) {
 		return append(parts, p)
 	}
 	if p.Text == "" && p.ThoughtSignature == "" {
@@ -87,13 +73,15 @@ func appendStreamedPart(parts []part, p part) []part {
 	}
 	if n := len(parts); n > 0 {
 		last := &parts[n-1]
-		lastIsText := last.FunctionCall == nil && last.FunctionResponse == nil && last.InlineData == nil
-		// A signature closes a part: nothing joins it after that.
-		if lastIsText && last.Thought == p.Thought && last.ThoughtSignature == "" {
+		if isText(*last) && last.Thought == p.Thought && last.ThoughtSignature == "" {
 			last.Text += p.Text
 			last.ThoughtSignature = p.ThoughtSignature
 			return parts
 		}
 	}
 	return append(parts, p)
+}
+
+func isText(p part) bool {
+	return p.FunctionCall == nil && p.FunctionResponse == nil && p.InlineData == nil
 }

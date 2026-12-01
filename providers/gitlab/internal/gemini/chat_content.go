@@ -1,11 +1,4 @@
-package gitlab
-
-import (
-	"context"
-
-	"github.com/mltheuser/ai-router/httpx"
-	"github.com/mltheuser/ai-router/router/chat"
-)
+package gemini
 
 // content is one turn of a generateContent conversation, in a request and in
 // a response alike.
@@ -43,18 +36,6 @@ type functionResponse struct {
 	Name     string            `json:"name"`
 	Response map[string]string `json:"response"`
 	Parts    []part            `json:"parts,omitempty"`
-}
-
-func chatGemini(ctx context.Context, client *httpx.Client, req *chat.Request) (*chat.Response, error) {
-	gReq := toGenerateContentRequest(req)
-
-	// Streamed to outlast Cloudflare's timeout; see gemini_stream.go.
-	gResp, err := postGenerateContent(ctx, client, req.Model, gReq)
-	if err != nil {
-		return nil, err
-	}
-
-	return mapGenerateContentResponse(gResp)
 }
 
 // signedPart is the index of the part that carries a model turn's thought

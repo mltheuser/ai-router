@@ -1,4 +1,4 @@
-package gitlab
+package gemini
 
 import (
 	"net/http"
@@ -82,7 +82,7 @@ func mapGenerateContentResponse(gResp *generateContentResponse) (*chat.Response,
 		}
 	}
 
-	resp.FinishReason = mapGeminiFinishReason(gResp.Candidates[0].FinishReason, len(resp.Message.ToolCalls) > 0)
+	resp.FinishReason = mapFinishReason(gResp.Candidates[0].FinishReason, len(resp.Message.ToolCalls) > 0)
 
 	return &resp, nil
 }
@@ -91,9 +91,9 @@ func untranslatable(why string) *httpx.Error {
 	return httpx.NewError(http.StatusBadGateway, "the Gemini response cannot become a chat message: "+why)
 }
 
-// mapGeminiFinishReason forwards a reason with no shared counterpart as is. Gemini
+// mapFinishReason forwards a reason with no shared counterpart as is. Gemini
 // reports STOP for tool calls too.
-func mapGeminiFinishReason(reason string, hasToolCalls bool) chat.FinishReason {
+func mapFinishReason(reason string, hasToolCalls bool) chat.FinishReason {
 	switch {
 	case reason == "MAX_TOKENS":
 		return chat.FinishReasonLength

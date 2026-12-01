@@ -9,50 +9,36 @@ import (
 	"github.com/mltheuser/ai-router/httpx"
 )
 
-// The gateway does not accept the personal access token itself. GitLab mints
-// a gateway token from it, valid for an hour, together with headers the
-// gateway requires on every call. Minting takes about a second and writes an
-// audit event, so the token is cached here and reused until shortly before it
-// expires. This file is the only state in the provider.
-
 const (
-	gitlabURL = "https://gitlab.com/api/v4"
-	proxyURL  = "https://cloud.gitlab.com/ai/v1/proxy"
+	gitlabURL  = "https://gitlab.com/api/v4"
+	gatewayURL = "https://cloud.gitlab.com/ai/v1/proxy"
 
-	// anthropicVersion is the API version sent in the anthropic-version
-	// header, which the Anthropic proxy requires and forwards to Anthropic.
-	// It goes with every call; the OpenAI proxy drops it.
+	// The Anthropic proxy requires this header; the others ignore it.
 	anthropicVersion = "2023-06-01"
 
-	// userAgent is sent explicitly: Cloudflare in front of the gateway blocks
-	// some default user agents.
+	// Cloudflare, in front of the gateway, blocks some default user agents.
 	userAgent = "ai-router"
 
-	// renewBefore is how long before expiry a token is replaced. The gateway
-	// checks the token when a request arrives, so this only has to cover
+	// The gateway checks a token when the request arrives, so this covers
 	// clock skew and the time a request takes to get there.
 	renewBefore = 5 * time.Minute
 )
 
-// session is one gateway token and the client that sends it.
+// session is a gateway token, valid for an hour, and the client that sends it.
 type session struct {
 	client    *httpx.Client
 	expiresAt time.Time
 }
 
-// directAccessResponse is the response from POST
-// /ai/third_party_agents/direct_access.
 type directAccessResponse struct {
 	Token     string            `json:"token"`
 	ExpiresAt int64             `json:"expires_at"`
 	Headers   map[string]string `json:"headers"`
 }
 
-// client returns the client for the proxy, minting a new gateway token when
-// there is none or the current one is about to expire. The lock is held while
-// minting, so concurrent requests wait for one token instead of each minting
-// their own.
-func (p *Provider) client(ctx context.Context) (*httpx.Client, error) {
+// gateway reuses a token until shortly before it expires: minting one takes
+// about a second and writes an audit event.
+func (p *Provider) gateway(ctx context.Context) (*httpx.Client, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -67,37 +53,32 @@ func (p *Provider) client(ctx context.Context) (*httpx.Client, error) {
 	return s.client, nil
 }
 
-// mint requests a new gateway token and builds the client that sends it.
 func (p *Provider) mint(ctx context.Context) (*session, error) {
 	gitlab := httpx.NewClient(gitlabURL,
-		httpx.WithHeader("Authorization", "Bearer "+p.pat),
+		httpx.WithHeader("Authorization", "Bearer "+p.personalAccessToken),
 		httpx.WithHeader("User-Agent", userAgent),
 	)
-	var resp directAccessResponse
-	if err := gitlab.Post(ctx, "/ai/third_party_agents/direct_access", struct{}{}, &resp); err != nil {
+	var minted directAccessResponse
+	if err := gitlab.Post(ctx, "/ai/third_party_agents/direct_access", struct{}{}, &minted); err != nil {
 		return nil, fmt.Errorf("minting a gateway token: %w", err)
 	}
-	if resp.Token == "" || resp.ExpiresAt == 0 {
+	if minted.Token == "" || minted.ExpiresAt == 0 {
 		return nil, httpx.NewError(http.StatusBadGateway, "minting a gateway token: the response has no token or expiry")
 	}
-	expiresAt := time.Unix(resp.ExpiresAt, 0)
+	expiresAt := time.Unix(minted.ExpiresAt, 0)
 	if !expiresAt.After(time.Now()) {
 		return nil, httpx.NewError(http.StatusBadGateway, "minting a gateway token: the token has already expired")
 	}
 
-	// Every returned header is sent verbatim: the gateway enforces several of
-	// them and rejects the request without them.
-	opts := make([]httpx.Option, 0, len(resp.Headers)+3)
-	for k, v := range resp.Headers {
-		opts = append(opts, httpx.WithHeader(k, v))
+	// The gateway enforces several of the returned headers.
+	options := make([]httpx.Option, 0, len(minted.Headers)+3)
+	for name, value := range minted.Headers {
+		options = append(options, httpx.WithHeader(name, value))
 	}
-	opts = append(opts,
-		httpx.WithHeader("Authorization", "Bearer "+resp.Token),
+	options = append(options,
+		httpx.WithHeader("Authorization", "Bearer "+minted.Token),
 		httpx.WithHeader("anthropic-version", anthropicVersion),
 		httpx.WithHeader("User-Agent", userAgent),
 	)
-	return &session{
-		client:    httpx.NewClient(proxyURL, opts...),
-		expiresAt: expiresAt,
-	}, nil
+	return &session{client: httpx.NewClient(gatewayURL, options...), expiresAt: expiresAt}, nil
 }

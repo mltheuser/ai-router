@@ -1,4 +1,4 @@
-package gitlab
+package gemini
 
 import (
 	"strings"
@@ -6,9 +6,9 @@ import (
 	"github.com/mltheuser/ai-router/router/chat"
 )
 
-// generateContentRequest has no store field, unlike the gemini provider's:
-// Vertex AI, behind the gateway, rejects it as an unknown name.
 type generateContentRequest struct {
+	// Store is always false: it keeps conversations out of the project's request log.
+	Store             bool             `json:"store"`
 	SystemInstruction *content         `json:"systemInstruction,omitempty"`
 	Contents          []content        `json:"contents"`
 	Tools             []tool           `json:"tools,omitempty"`
@@ -39,6 +39,7 @@ type thinkingConfig struct {
 
 func toGenerateContentRequest(req *chat.Request) *generateContentRequest {
 	gReq := &generateContentRequest{
+		Store: false,
 		GenerationConfig: generationConfig{
 			ThinkingConfig: thinkingConfig{
 				ThinkingLevel:   thinkingLevel(req.ReasoningEffort),
@@ -64,13 +65,6 @@ func toGenerateContentRequest(req *chat.Request) *generateContentRequest {
 			gReq.Contents = append(gReq.Contents, content{Role: "model", Parts: modelParts(m)})
 		case chat.RoleTool:
 			result := part{FunctionResponse: toolResult(m, toolNames[m.ToolCallID])}
-			// Unlike the gemini provider: Vertex AI, behind the gateway, wants
-			// every result of a turn's function calls in one content, where the
-			// Gemini API also takes a content each.
-			if n := len(gReq.Contents); n > 0 && onlyFunctionResponses(gReq.Contents[n-1]) {
-				gReq.Contents[n-1].Parts = append(gReq.Contents[n-1].Parts, result)
-				continue
-			}
 			gReq.Contents = append(gReq.Contents, content{Role: "user", Parts: []part{result}})
 		case chat.RoleUser:
 			gReq.Contents = append(gReq.Contents, content{Role: "user", Parts: contentParts(m.Content)})
@@ -160,17 +154,4 @@ func contentParts(parts []chat.ContentPart) []part {
 		}
 	}
 	return result
-}
-
-// onlyFunctionResponses reports whether c is a user turn of tool results.
-func onlyFunctionResponses(c content) bool {
-	if c.Role != "user" || len(c.Parts) == 0 {
-		return false
-	}
-	for _, p := range c.Parts {
-		if p.FunctionResponse == nil {
-			return false
-		}
-	}
-	return true
 }
