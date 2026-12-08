@@ -21,6 +21,7 @@ type anthropicChatRequest struct {
 
 type anthropicCacheControl struct {
 	Type string `json:"type"`
+	TTL  string `json:"ttl"`
 }
 
 // anthropicMessage carries an ordered list of content blocks. Content is a
@@ -91,8 +92,10 @@ func toAnthropicRequest(req *chat.Request, maxTokens int) *anthropicChatRequest 
 		MaxTokens: maxTokens,
 		// Always request automatic prompt caching: it is transparent to
 		// clients. Anthropic places the cache breakpoint itself and skips
-		// prompts below the model's minimum cacheable length.
-		CacheControl: &anthropicCacheControl{Type: "ephemeral"},
+		// prompts below the model's minimum cacheable length. An hour outlives
+		// slow turns, such as long generations and user replies, which would
+		// otherwise rewrite the whole prompt to the cache.
+		CacheControl: &anthropicCacheControl{Type: "ephemeral", TTL: "1h"},
 	}
 
 	// Anthropic carries the system prompt out of band, not as a message. Pull
