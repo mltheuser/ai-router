@@ -1,6 +1,7 @@
 package anthropic
 
 import (
+	"encoding/json"
 	"strings"
 
 	"github.com/mltheuser/ai-router/router/chat"
@@ -26,7 +27,8 @@ type anthropicCacheControl struct {
 
 // anthropicMessage carries an ordered list of content blocks. Content is a
 // heterogeneous union (text, image, tool_use, tool_result), so the blocks are
-// typed structs assembled into an []interface{}.
+// typed structs assembled into an []interface{}; the blocks of a message
+// Anthropic generated are the raw JSON it sent.
 type anthropicMessage struct {
 	Role    string        `json:"role"`
 	Content []interface{} `json:"content"`
@@ -186,6 +188,14 @@ func appendMessage(aReq *anthropicChatRequest, m chat.Message) {
 		})
 	case chat.RoleAssistant:
 		role = "assistant"
+		// A message Anthropic generated replays as its own blocks.
+		var turn []json.RawMessage
+		if m.NativeTurn(stateFormat, &turn) {
+			for _, block := range turn {
+				blocks = append(blocks, block)
+			}
+			break
+		}
 		if text := chat.TextFromContent(m.Content); text != "" {
 			blocks = append(blocks, anthropicTextBlock{Type: "text", Text: text})
 		}

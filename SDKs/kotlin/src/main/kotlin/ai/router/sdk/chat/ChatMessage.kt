@@ -2,20 +2,24 @@ package ai.router.sdk.chat
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 
 /**
  * A message of a conversation, which is a `List<ChatMessage>`. A caller
  * writes system, user and tool messages; assistant messages are the model's
- * replies, added to the conversation as received.
+ * replies, added to the conversation as received and never edited.
  */
 @Serializable
 public data class ChatMessage(
     val role: ChatRole,
     val content: List<ContentPart>,
-    /** The model's reasoning trace, on an assistant message. */
+    /** The readable part of the model's reasoning, on an assistant message: for display. */
     @SerialName("reasoning_content") val reasoningContent: String? = null,
-    /** Opaque provider state for that reasoning; a provider may reject a conversation that lacks or alters it. */
-    @SerialName("reasoning_signature") val reasoningSignature: String? = null,
+    /**
+     * The provider's record of an assistant message as it generated it, reasoning included: opaque, and what
+     * the provider replays the message from. The model loses its earlier reasoning when this is missing.
+     */
+    @SerialName("provider_state") val providerState: JsonElement? = null,
     /** The tools the model calls, on an assistant message; each needs a tool message answering it. */
     @SerialName("tool_calls") val toolCalls: List<ToolCall> = emptyList(),
     /** The [ToolCall.id] a tool message answers. */

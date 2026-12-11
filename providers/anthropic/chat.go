@@ -10,6 +10,10 @@ import (
 	"github.com/mltheuser/ai-router/router/chat"
 )
 
+// stateFormat marks the provider state of a message this API generated: its
+// Messages content blocks.
+const stateFormat = "anthropic"
+
 func (p *Provider) Chat(ctx context.Context, req *chat.Request) (*chat.Response, error) {
 	maxTokens, err := p.maxTokens(ctx, req)
 	if err != nil {
@@ -23,7 +27,7 @@ func (p *Provider) Chat(ctx context.Context, req *chat.Request) (*chat.Response,
 		return nil, err
 	}
 
-	return mapAnthropicResponse(&aResp), nil
+	return mapAnthropicResponse(&aResp)
 }
 
 // maxTokens is the max_tokens Anthropic requires on every request: the

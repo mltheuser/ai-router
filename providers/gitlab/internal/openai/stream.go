@@ -10,6 +10,11 @@ import (
 	"github.com/mltheuser/ai-router/router/chat"
 )
 
+// stateFormat marks the provider state of a message the gateway generated,
+// apart from the direct API's: reasoning state is bound to the account that
+// produced it, and the gateway speaks from GitLab's.
+const stateFormat = "gitlab/openai"
+
 type streamingRequest struct {
 	*responsesRequest
 	Stream bool `json:"stream"`
@@ -37,7 +42,7 @@ func Response(stream []byte) (*chat.Response, error) {
 			if ev.Response == nil {
 				return nil, fmt.Errorf("parsing stream: %s without a response", ev.Type)
 			}
-			return mapResponsesResponse(ev.Response), nil
+			return mapResponsesResponse(ev.Response)
 		case "response.failed", "error":
 			return nil, httpx.NewError(http.StatusBadGateway, fmt.Sprintf("API error (in stream): %s", data))
 		}

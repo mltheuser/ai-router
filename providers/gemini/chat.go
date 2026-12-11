@@ -7,6 +7,10 @@ import (
 	"github.com/mltheuser/ai-router/router/chat"
 )
 
+// stateFormat marks the provider state of a message this API generated: its
+// generateContent parts.
+const stateFormat = "gemini"
+
 func (p *Provider) Chat(ctx context.Context, req *chat.Request) (*chat.Response, error) {
 	gReq := toGenerateContentRequest(req)
 

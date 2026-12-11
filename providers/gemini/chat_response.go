@@ -55,14 +55,12 @@ func mapGenerateContentResponse(gResp *generateContentResponse) (*chat.Response,
 	}
 
 	parts := gResp.Candidates[0].Content.Parts
-	signed := signedPart(parts)
-	for i, p := range parts {
-		if p.ThoughtSignature != "" {
-			if i != signed {
-				return nil, untranslatable("its thought signature is not on the first function call or the last text")
-			}
-			resp.Message.ReasoningSignature = p.ThoughtSignature
-		}
+	state, err := chat.NewProviderState(stateFormat, parts)
+	if err != nil {
+		return nil, err
+	}
+	resp.Message.ProviderState = state
+	for _, p := range parts {
 		switch {
 		case p.FunctionCall != nil:
 			if p.FunctionCall.ID == "" {

@@ -2,6 +2,7 @@ package openai
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/mltheuser/ai-router/router/chat"
@@ -9,21 +10,23 @@ import (
 
 // --- Responses wire types (response) ---
 
+// Output keeps every item as received: the items go back to OpenAI
+// unchanged, reasoning items with their encrypted content and in their place.
 type responsesResponse struct {
-	Model             string                `json:"model"`
-	Status            string                `json:"status"`
-	IncompleteDetails *responsesIncomplete  `json:"incomplete_details"`
-	Output            []responsesOutputItem `json:"output"`
-	Usage             responsesUsage        `json:"usage"`
+	Model             string               `json:"model"`
+	Status            string               `json:"status"`
+	IncompleteDetails *responsesIncomplete `json:"incomplete_details"`
+	Output            []json.RawMessage    `json:"output"`
+	Usage             responsesUsage       `json:"usage"`
 }
 
 type responsesIncomplete struct {
 	Reason string `json:"reason"`
 }
 
-// responsesOutputItem flattens the output item variants we consume:
-// message (Content), reasoning (Summary) and function_call (CallID, Name,
-// Arguments).
+// responsesOutputItem flattens what the shared message reads of an output
+// item: message (Content), reasoning (Summary) and function_call (CallID,
+// Name, Arguments).
 type responsesOutputItem struct {
 	Type      string                      `json:"type"`
 	Content   []responsesOutputContent    `json:"content"`
@@ -59,7 +62,7 @@ type responsesUsage struct {
 
 // --- Response translation ---
 
-func mapResponsesResponse(oResp *responsesResponse) *chat.Response {
+func mapResponsesResponse(oResp *responsesResponse) (*chat.Response, error) {
 	resp := chat.Response{
 		Model: oResp.Model,
 		Usage: chat.Usage{
@@ -77,7 +80,11 @@ func mapResponsesResponse(oResp *responsesResponse) *chat.Response {
 	// summaries, and each function_call item is one tool call.
 	var texts, summaries []string
 	refused := false
-	for _, item := range oResp.Output {
+	for _, raw := range oResp.Output {
+		var item responsesOutputItem
+		if err := json.Unmarshal(raw, &item); err != nil {
+			return nil, fmt.Errorf("parsing output item: %w", err)
+		}
 		switch item.Type {
 		case "message":
 			text, isRefusal := messageText(item.Content)
@@ -102,11 +109,16 @@ func mapResponsesResponse(oResp *responsesResponse) *chat.Response {
 		}
 	}
 
+	state, err := chat.NewProviderState(stateFormat, oResp.Output)
+	if err != nil {
+		return nil, err
+	}
 	resp.Message.Content = chat.TextContent(strings.Join(texts, "\n\n"))
 	resp.Message.ReasoningContent = strings.Join(summaries, "\n\n")
+	resp.Message.ProviderState = state
 	resp.FinishReason = mapFinishReason(oResp, len(resp.Message.ToolCalls) > 0, refused)
 
-	return &resp
+	return &resp, nil
 }
 
 // messageText concatenates the text of a message item's content parts. A

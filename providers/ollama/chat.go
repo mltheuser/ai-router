@@ -30,6 +30,7 @@ type ollamaToolDefinition struct {
 type ollamaRequestMessage struct {
 	Role      string                  `json:"role"`
 	Content   string                  `json:"content"`
+	Thinking  string                  `json:"thinking,omitempty"`
 	Images    []string                `json:"images,omitempty"`
 	ToolCalls []ollamaRequestToolCall `json:"tool_calls,omitempty"`
 	ToolName  string                  `json:"tool_name,omitempty"`
@@ -69,6 +70,11 @@ type ollamaChatResponse struct {
 	LoadDuration    int64         `json:"load_duration"`
 	EvalDuration    int64         `json:"eval_duration"`
 }
+
+// stateFormat names a message's thinking as the format of its provider
+// state. Ollama has no other reasoning state: a model continues from the
+// thinking it gets back.
+const stateFormat = "ollama"
 
 type ollamaMessage struct {
 	Content   string                   `json:"content"`
@@ -125,7 +131,7 @@ func (p *Provider) Chat(ctx context.Context, req *chat.Request) (*chat.Response,
 		return nil, err
 	}
 
-	return mapResponse(&ollamaResp), nil
+	return mapResponse(&ollamaResp)
 }
 
 // --- Request translation ---
@@ -154,6 +160,8 @@ func toOllamaMessages(messages []chat.Message) []ollamaRequestMessage {
 
 		switch m.Role {
 		case chat.RoleAssistant:
+			// Thinking that came from Ollama goes back with its message.
+			m.NativeTurn(stateFormat, &om.Thinking)
 			for _, tc := range m.ToolCalls {
 				toolNames[tc.ID] = tc.Function.Name
 				idx, _ := strconv.Atoi(tc.ID) // synthetic IDs are stringified indices
@@ -177,7 +185,7 @@ func toOllamaMessages(messages []chat.Message) []ollamaRequestMessage {
 
 // --- Response translation ---
 
-func mapResponse(ollamaResp *ollamaChatResponse) *chat.Response {
+func mapResponse(ollamaResp *ollamaChatResponse) (*chat.Response, error) {
 	resp := chat.Response{
 		Model: ollamaResp.Model,
 		Usage: chat.Usage{
@@ -193,8 +201,13 @@ func mapResponse(ollamaResp *ollamaChatResponse) *chat.Response {
 		},
 	}
 
-	if ollamaResp.Message.Thinking != "" {
-		resp.Message.ReasoningContent = ollamaResp.Message.Thinking
+	if thinking := ollamaResp.Message.Thinking; thinking != "" {
+		state, err := chat.NewProviderState(stateFormat, thinking)
+		if err != nil {
+			return nil, err
+		}
+		resp.Message.ReasoningContent = thinking
+		resp.Message.ProviderState = state
 	}
 
 	// Ollama identifies tool calls by index, which becomes the ID.
@@ -211,7 +224,7 @@ func mapResponse(ollamaResp *ollamaChatResponse) *chat.Response {
 		resp.FinishReason = chat.FinishReasonToolCalls
 	}
 
-	return &resp
+	return &resp, nil
 }
 
 // --- Helpers ---

@@ -3,15 +3,18 @@ import type { ToolCall } from "./toolCall";
 /**
  * A message of a conversation, which is a `ChatMessage[]`. A caller writes
  * system, user and tool messages; assistant messages are the model's replies,
- * added to the conversation as received.
+ * added to the conversation as received and never edited.
  */
 export interface ChatMessage {
   role: ChatRole;
   content: ContentPart[];
-  /** The model's reasoning trace, on an assistant message. */
+  /** The readable part of the model's reasoning, on an assistant message: for display. */
   reasoning_content?: string;
-  /** Opaque provider state for that reasoning; a provider may reject a conversation that lacks or alters it. */
-  reasoning_signature?: string;
+  /**
+   * The provider's record of an assistant message as it generated it, reasoning included: opaque, and what
+   * the provider replays the message from. The model loses its earlier reasoning when this is missing.
+   */
+  provider_state?: unknown;
   /** The tools the model calls, on an assistant message; each needs a tool message answering it. */
   tool_calls?: ToolCall[];
   /** The {@link ToolCall.id} a tool message answers. */

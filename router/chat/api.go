@@ -1,5 +1,10 @@
 package chat
 
+import (
+	"encoding/json"
+	"fmt"
+)
+
 // Role identifies the author of a chat message.
 type Role string
 
@@ -146,21 +151,55 @@ func ImagesFromContent(parts []ContentPart) []string {
 // Message represents a message in a chat conversation.
 // Different roles use different subsets of fields:
 //   - user/system:  Role + Content (text-only or multimodal)
-//   - assistant:    Role + Content (+ ReasoningContent, ReasoningSignature,
+//   - assistant:    Role + Content (+ ReasoningContent, ProviderState,
 //     ToolCalls); Content is empty when the model wrote no text, e.g. when it
 //     only calls tools
 //   - tool:         Role + Content + ToolCallID
 //
 // An assistant message goes back into the conversation exactly as the router
-// returned it: ReasoningSignature is opaque provider state, and a provider may
-// reject a conversation in which it is missing or altered.
+// returned it, never edited. ProviderState is the provider's record of the
+// message as its API generated it, reasoning included, and the provider
+// replays the message from it: a model continues from its earlier reasoning
+// only when it gets that back unchanged. The other fields say the same in
+// the shared format, and a provider relies on the two agreeing.
+// ReasoningContent is the readable part of the reasoning, for display. An
+// assistant message a client writes itself has no ProviderState.
 type Message struct {
-	Role               Role          `json:"role"`
-	Content            []ContentPart `json:"content"`
-	ReasoningContent   string        `json:"reasoning_content,omitempty"`
-	ReasoningSignature string        `json:"reasoning_signature,omitempty"`
-	ToolCalls          []ToolCall    `json:"tool_calls,omitempty"`   // assistant only
-	ToolCallID         string        `json:"tool_call_id,omitempty"` // tool result only
+	Role             Role            `json:"role"`
+	Content          []ContentPart   `json:"content"`
+	ReasoningContent string          `json:"reasoning_content,omitempty"`
+	ProviderState    json.RawMessage `json:"provider_state,omitempty"`
+	ToolCalls        []ToolCall      `json:"tool_calls,omitempty"`   // assistant only
+	ToolCallID       string          `json:"tool_call_id,omitempty"` // tool result only
+}
+
+// providerState is what Message.ProviderState holds.
+type providerState struct {
+	// Format names the upstream API that generated Turn, in its wire format.
+	Format string          `json:"format"`
+	Turn   json.RawMessage `json:"turn"`
+}
+
+// NewProviderState is the ProviderState of an assistant message: turn, what
+// the named upstream API generated and wants back, in its wire format.
+func NewProviderState(format string, turn any) (json.RawMessage, error) {
+	raw, err := json.Marshal(turn)
+	if err != nil {
+		return nil, fmt.Errorf("recording the %s message: %w", format, err)
+	}
+	return json.Marshal(providerState{Format: format, Turn: raw})
+}
+
+// NativeTurn decodes into turn what NewProviderState recorded of the message
+// for the named upstream API. It reports false for a message that API did
+// not generate: one a client wrote, or one of another API, whose state means
+// nothing here.
+func (m Message) NativeTurn(format string, turn any) bool {
+	var state providerState
+	if json.Unmarshal(m.ProviderState, &state) != nil || state.Format != format {
+		return false
+	}
+	return json.Unmarshal(state.Turn, turn) == nil
 }
 
 // Response is the body of a successful POST /v1/chat response.

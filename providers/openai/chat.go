@@ -13,6 +13,10 @@ import (
 // Responses takes a flat list of input items instead of messages; tool calls
 // and tool results are items of their own rather than message fields.
 
+// stateFormat marks the provider state of a message this API generated: its
+// Responses output items.
+const stateFormat = "openai"
+
 func (p *Provider) Chat(ctx context.Context, req *chat.Request) (*chat.Response, error) {
 	oReq := toResponsesRequest(req)
 
@@ -21,5 +25,5 @@ func (p *Provider) Chat(ctx context.Context, req *chat.Request) (*chat.Response,
 		return nil, err
 	}
 
-	return mapResponsesResponse(&oResp), nil
+	return mapResponsesResponse(&oResp)
 }

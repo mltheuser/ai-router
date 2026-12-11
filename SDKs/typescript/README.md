@@ -55,6 +55,10 @@ Hold a conversation as a `ChatMessage[]`: add each reply (`response.message`)
 as received, then the next user message, and send the array again. Demonstrates
 the sampling parameters (`temperature`, `max_tokens`, …) of `ChatSettings`.
 
+Never edit a reply before sending it back. Its `providerState` records the
+message as the provider generated it and the provider
+replays the message from it.
+
 See [multiTurn.test.ts](tests/multiTurn.test.ts).
 
 ### Vision (Multimodal)

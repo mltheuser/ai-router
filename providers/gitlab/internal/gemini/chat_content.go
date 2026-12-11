@@ -38,21 +38,9 @@ type functionResponse struct {
 	Parts    []part            `json:"parts,omitempty"`
 }
 
-// signedPart is the index of the part that carries a model turn's thought
-// signature: its first function call, or else its last answer text. Gemini
-// rejects the current turn's function calls when the signature sits elsewhere.
-func signedPart(parts []part) int {
-	lastText := -1
-	for i, p := range parts {
-		switch {
-		case p.FunctionCall != nil:
-			return i
-		case p.Text != "" && !p.Thought:
-			lastText = i
-		}
-	}
-	return lastText
-}
+// unsignedFunctionCall is the thought signature Gemini accepts on a function
+// call it did not generate.
+const unsignedFunctionCall = "skip_thought_signature_validator"
 
 // arguments are a JSON object on both sides, never null.
 func arguments(args map[string]interface{}) map[string]interface{} {

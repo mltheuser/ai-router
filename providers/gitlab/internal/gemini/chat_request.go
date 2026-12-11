@@ -105,23 +105,27 @@ func thinkingLevel(effort chat.ReasoningEffort) string {
 	return strings.ToUpper(string(effort))
 }
 
-// modelParts replays an assistant message in the order Gemini generates it:
-// reasoning, answer text, function calls.
+// modelParts replays an assistant message as Gemini generated it: thought
+// signatures sit on the parts they came on, and Gemini rejects the current
+// turn's function calls without them. A message Gemini did not generate has
+// no signatures, so its first function call carries the one that skips that
+// validation.
 func modelParts(m chat.Message) []part {
 	var parts []part
-	if m.ReasoningContent != "" {
-		parts = append(parts, part{Text: m.ReasoningContent, Thought: true})
+	if m.NativeTurn(stateFormat, &parts) {
+		return parts
 	}
-	parts = append(parts, contentParts(m.Content)...)
-	for _, tc := range m.ToolCalls {
-		parts = append(parts, part{FunctionCall: &functionCall{
+	parts = contentParts(m.Content)
+	for i, tc := range m.ToolCalls {
+		call := part{FunctionCall: &functionCall{
 			ID:   tc.ID,
 			Name: tc.Function.Name,
 			Args: arguments(tc.Function.Arguments),
-		}})
-	}
-	if i := signedPart(parts); i >= 0 {
-		parts[i].ThoughtSignature = m.ReasoningSignature
+		}}
+		if i == 0 {
+			call.ThoughtSignature = unsignedFunctionCall
+		}
+		parts = append(parts, call)
 	}
 	return parts
 }

@@ -135,9 +135,17 @@ func inputItems(m chat.Message) []interface{} {
 			Output: inputContent(m.Content),
 		}}
 	case chat.RoleAssistant:
-		// Assistant text replays as a message with output_text; each tool call
-		// becomes its own function_call item after it. ReasoningContent is not
-		// replayed: the API ignores reasoning it did not issue itself.
+		// A message OpenAI generated replays as its own output items.
+		var turn []json.RawMessage
+		if m.NativeTurn(stateFormat, &turn) {
+			items := make([]interface{}, len(turn))
+			for i, item := range turn {
+				items[i] = item
+			}
+			return items
+		}
+		// Any other assistant text replays as a message with output_text; each
+		// tool call becomes its own function_call item after it.
 		var items []interface{}
 		if text := chat.TextFromContent(m.Content); text != "" {
 			items = append(items, newMessage("assistant", []responsesContentPart{{Type: "output_text", Text: text}}))

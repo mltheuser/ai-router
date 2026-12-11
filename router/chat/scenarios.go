@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -36,6 +37,12 @@ var scenarios = []router.Scenario[Model]{
 		// High-effort reasoning can run well past the default budget.
 		Timeout: 4 * time.Minute,
 		Run:     runReasoning,
+	},
+	{
+		Name:    "reasoning_replay",
+		Applies: has(FeatureReasoning, FeatureTools),
+		Timeout: 4 * time.Minute,
+		Run:     runReasoningReplay,
 	},
 	{Name: "tool_calling", Applies: has(FeatureTools), Run: runToolCalling},
 	{Name: "tool_result_vision", Applies: has(FeatureTools, FeatureVision), Run: runToolResultVision},
@@ -168,15 +175,17 @@ func runStructuredOutput(ctx context.Context, url string, m Model, res *router.R
 	res.Pass("structured JSON output")
 }
 
+// petPuzzle is a NOVEL constraint puzzle, not a canonical brain-teaser:
+// models with adaptive thinking (e.g. Anthropic) answer famous problems
+// without reasoning, whereas a puzzle they can't pattern-match to a memorized
+// answer reliably engages thinking. Its one solution: Ana owns the cat, in
+// house 3.
+const petPuzzle = "Three friends - Ana, Ben, and Cy - each have a different pet (cat, dog, fish) and live in houses 1, 2, 3. " +
+	"Ana is not in house 1. The dog owner is in house 2. Ben owns the fish. Cy is not in house 3. " +
+	"Ana does not own the dog. Who owns the cat and in which house? "
+
 func runReasoning(ctx context.Context, url string, m Model, res *router.Result) {
-	// The prompt must be a NOVEL constraint puzzle, not a canonical
-	// brain-teaser: models with adaptive thinking (e.g. Anthropic) answer
-	// famous problems without emitting a reasoning trace, whereas a puzzle
-	// they can't pattern-match to a memorized answer reliably engages thinking.
-	messages := []Message{{Role: RoleUser, Content: TextContent(
-		"Three friends - Ana, Ben, and Cy - each have a different pet (cat, dog, fish) and live in houses 1, 2, 3. " +
-			"Ana is not in house 1. The dog owner is in house 2. Ben owns the fish. Cy is not in house 3. " +
-			"Who owns the cat and in which house? Reason step by step.")}}
+	messages := []Message{{Role: RoleUser, Content: TextContent(petPuzzle + "Reason step by step.")}}
 
 	resp, err := post(ctx, url, Request{Model: m.Model, Messages: messages, ReasoningEffort: ReasoningEffortHigh})
 	if err != nil {
@@ -202,6 +211,81 @@ func runReasoning(ctx context.Context, url string, m Model, res *router.Result) 
 	default:
 		res.Pass("reasoning off")
 	}
+}
+
+// runReasoningReplay verifies that a model gets its reasoning back within a
+// tool loop. The same follow-up request is sent twice: with the assistant
+// message as the router returned it, and with that message's provider state
+// removed. Reasoning that reaches the model is part of the prompt, so the
+// first request must count more prompt tokens than the second.
+func runReasoningReplay(ctx context.Context, url string, m Model, res *router.Result) {
+	messages := []Message{{Role: RoleUser, Content: TextContent(petPuzzle +
+		"Work it out, then report the solution by calling the record_answer tool. " +
+		"Once the tool has confirmed, reply with the single word: done.")}}
+	req := Request{
+		Model:           m.Model,
+		Messages:        messages,
+		ReasoningEffort: ReasoningEffortHigh,
+		Tools: []ToolDefinition{{
+			Name:        "record_answer",
+			Description: "Record the solution of the puzzle",
+			Parameters: map[string]interface{}{
+				"type":     "object",
+				"required": []string{"owner", "house"},
+				"properties": map[string]interface{}{
+					"owner": map[string]interface{}{"type": "string", "description": "Who owns the cat"},
+					"house": map[string]interface{}{"type": "integer", "description": "The house the cat owner lives in"},
+				},
+			},
+		}},
+	}
+
+	resp, err := post(ctx, url, req)
+	if err != nil {
+		res.Fail("reasoning before a tool call", err.Error())
+		return
+	}
+	reasoned := resp.Usage.ReasoningTokens > 0 || resp.Message.ReasoningContent != ""
+	if !reasoned || len(resp.Message.ToolCalls) == 0 {
+		res.Fail("reasoning before a tool call", fmt.Sprintf(
+			"expected reasoning and a tool call, got %d reasoning tokens, %d characters of trace and %d tool calls",
+			resp.Usage.ReasoningTokens, len(resp.Message.ReasoningContent), len(resp.Message.ToolCalls)))
+		return
+	}
+	res.Pass("reasoning before a tool call")
+
+	// followUp answers the tool calls of the assistant message as given.
+	followUp := func(assistant Message) (*Response, error) {
+		req.Messages = append(slices.Clone(messages), assistant)
+		for _, tc := range assistant.ToolCalls {
+			req.Messages = append(req.Messages, Message{Role: RoleTool, Content: TextContent("recorded"), ToolCallID: tc.ID})
+		}
+		return post(ctx, url, req)
+	}
+
+	replayed, err := followUp(resp.Message)
+	if err != nil {
+		res.Fail("assistant message replayed as received", err.Error())
+		return
+	}
+	res.Pass("assistant message replayed as received")
+
+	stateless := resp.Message
+	stateless.ProviderState = nil
+	forgotten, err := followUp(stateless)
+	if err != nil {
+		res.Fail("assistant message replayed without provider state", err.Error())
+		return
+	}
+
+	with, without := replayed.Usage.PromptTokens, forgotten.Usage.PromptTokens
+	if with <= without {
+		res.Fail("reasoning reaches the model again", fmt.Sprintf(
+			"the follow-up request counts %d prompt tokens with the assistant message's provider state and %d without it: "+
+				"the model's reasoning is not replayed", with, without))
+		return
+	}
+	res.Pass(fmt.Sprintf("reasoning reaches the model again (%d more prompt tokens)", with-without))
 }
 
 var arithmeticTools = []ToolDefinition{

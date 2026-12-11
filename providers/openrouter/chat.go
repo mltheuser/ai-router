@@ -40,10 +40,11 @@ type openRouterToolDefinition struct {
 }
 
 type openRouterRequestMessage struct {
-	Role       string                      `json:"role"`
-	Content    []openRouterContentPart     `json:"content"`
-	ToolCalls  []openRouterRequestToolCall `json:"tool_calls,omitempty"`
-	ToolCallID string                      `json:"tool_call_id,omitempty"`
+	Role             string                      `json:"role"`
+	Content          []openRouterContentPart     `json:"content"`
+	ReasoningDetails []json.RawMessage           `json:"reasoning_details,omitempty"`
+	ToolCalls        []openRouterRequestToolCall `json:"tool_calls,omitempty"`
+	ToolCallID       string                      `json:"tool_call_id,omitempty"`
 }
 
 // openRouterContentPart has exactly one of Text or ImageURL set, matching Type.
@@ -82,11 +83,18 @@ type openRouterChatChoice struct {
 	FinishReason string            `json:"finish_reason"`
 }
 
+// stateFormat names reasoning details as the format of a message's provider
+// state. They are all of a message the shared fields do not carry.
+const stateFormat = "openrouter"
+
+// ReasoningDetails keeps every item as received: the model's reasoning in
+// the form of its upstream provider, which goes back to OpenRouter unchanged.
 type openRouterMessage struct {
-	Content   string                       `json:"content"`
-	Reasoning string                       `json:"reasoning,omitempty"`
-	Thinking  string                       `json:"thinking,omitempty"`
-	ToolCalls []openRouterResponseToolCall `json:"tool_calls,omitempty"`
+	Content          string                       `json:"content"`
+	Reasoning        string                       `json:"reasoning,omitempty"`
+	Thinking         string                       `json:"thinking,omitempty"`
+	ReasoningDetails []json.RawMessage            `json:"reasoning_details,omitempty"`
+	ToolCalls        []openRouterResponseToolCall `json:"tool_calls,omitempty"`
 }
 
 type openRouterResponseToolCall struct {
@@ -131,7 +139,7 @@ func (p *Provider) Chat(ctx context.Context, req *chat.Request) (*chat.Response,
 		return nil, err
 	}
 
-	return mapOpenRouterResponse(&orResp), nil
+	return mapOpenRouterResponse(&orResp)
 }
 
 // --- Request translation ---
@@ -163,6 +171,8 @@ func toOpenRouterRequest(req *chat.Request) *openRouterChatRequest {
 
 		switch m.Role {
 		case chat.RoleAssistant:
+			// Reasoning that came from OpenRouter goes back with its message.
+			m.NativeTurn(stateFormat, &msg.ReasoningDetails)
 			for _, tc := range m.ToolCalls {
 				argsJSON, _ := json.Marshal(tc.Function.Arguments)
 				msg.ToolCalls = append(msg.ToolCalls, openRouterRequestToolCall{
@@ -240,7 +250,7 @@ func toOpenRouterResponseFormat(rf *chat.ResponseFormat) *openRouterResponseForm
 
 // --- Response translation ---
 
-func mapOpenRouterResponse(orResp *openRouterChatResponse) *chat.Response {
+func mapOpenRouterResponse(orResp *openRouterChatResponse) (*chat.Response, error) {
 	resp := chat.Response{
 		Model: orResp.Model,
 		Usage: chat.Usage{
@@ -272,6 +282,14 @@ func mapOpenRouterResponse(orResp *openRouterChatResponse) *chat.Response {
 		resp.Message.ReasoningContent = reasoning
 		resp.FinishReason = chat.FinishReason(c.FinishReason)
 
+		if len(c.Message.ReasoningDetails) > 0 {
+			state, err := chat.NewProviderState(stateFormat, c.Message.ReasoningDetails)
+			if err != nil {
+				return nil, err
+			}
+			resp.Message.ProviderState = state
+		}
+
 		if len(c.Message.ToolCalls) > 0 {
 			resp.FinishReason = chat.FinishReasonToolCalls
 			for _, tc := range c.Message.ToolCalls {
@@ -286,7 +304,7 @@ func mapOpenRouterResponse(orResp *openRouterChatResponse) *chat.Response {
 		}
 	}
 
-	return &resp
+	return &resp, nil
 }
 
 // parseArguments converts a JSON-encoded arguments string to a map.

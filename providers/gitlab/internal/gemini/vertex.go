@@ -2,6 +2,11 @@ package gemini
 
 import "github.com/mltheuser/ai-router/router/chat"
 
+// stateFormat marks the provider state of a message the gateway generated,
+// apart from the direct API's: reasoning state is bound to the account that
+// produced it, and the gateway speaks from GitLab's.
+const stateFormat = "gitlab/vertex"
+
 // vertexRequest is the request as Vertex AI takes it: without the Gemini
 // API's store field, which it rejects as unknown.
 type vertexRequest struct {
