@@ -103,11 +103,15 @@ func (u *UseCase) Handle(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return fmt.Errorf("%s: %w", p.Name(), err)
 	}
+	if err := resp.Message.seal(); err != nil {
+		return err
+	}
 	httpx.WriteJSON(w, resp)
 	return nil
 }
 
-// validate checks the request's required fields and enum values.
+// validate checks the request's required fields and enum values, and that no
+// assistant message was edited.
 func (r *Request) validate() error {
 	if len(r.Messages) == 0 {
 		return httpx.NewError(http.StatusBadRequest, "messages is required")
@@ -121,12 +125,23 @@ func (r *Request) validate() error {
 		return httpx.NewError(http.StatusBadRequest, "reasoning_effort must be one of: none, low, medium, high")
 	}
 
-	for _, m := range r.Messages {
+	for i, m := range r.Messages {
 		switch m.Role {
 		case RoleSystem, RoleUser, RoleAssistant, RoleTool:
 		default:
 			return httpx.NewError(http.StatusBadRequest, "message role must be one of: system, user, assistant, tool")
 		}
+		if m.edited() {
+			return editedMessage(i)
+		}
 	}
 	return nil
+}
+
+// editedMessage refuses a request whose message at index is an assistant
+// message edited since the router returned it.
+func editedMessage(index int) *httpx.Error {
+	return httpx.NewError(http.StatusBadRequest, fmt.Sprintf(
+		"messages[%d] is an assistant message edited after the router returned it: "+
+			"send it back unchanged, or without its provider_state", index))
 }

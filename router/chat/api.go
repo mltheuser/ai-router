@@ -1,6 +1,8 @@
 package chat
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 )
@@ -161,7 +163,9 @@ func ImagesFromContent(parts []ContentPart) []string {
 // message as its API generated it, reasoning included, and the provider
 // replays the message from it: a model continues from its earlier reasoning
 // only when it gets that back unchanged. The other fields say the same in
-// the shared format, and a provider relies on the two agreeing.
+// the shared format, and a provider relies on the two agreeing: the router
+// seals the state to the message's content and tool calls, and refuses a
+// request that carries the state with other content or tool calls.
 // ReasoningContent is the readable part of the reasoning, for display. An
 // assistant message a client writes itself has no ProviderState.
 type Message struct {
@@ -178,6 +182,17 @@ type providerState struct {
 	// Format names the upstream API that generated Turn, in its wire format.
 	Format string          `json:"format"`
 	Turn   json.RawMessage `json:"turn"`
+	// Seal is the fingerprint of the message's content and tool calls as the
+	// router returned them.
+	Seal string `json:"seal,omitempty"`
+}
+
+// sealedFields is what a seal covers: the fields that say in the shared
+// format what the state says in the provider's. A missing list and an empty
+// one read the same.
+type sealedFields struct {
+	Content   []ContentPart `json:"content,omitempty"`
+	ToolCalls []ToolCall    `json:"tool_calls,omitempty"`
 }
 
 // NewProviderState is the ProviderState of an assistant message: turn, what
@@ -200,6 +215,57 @@ func (m Message) NativeTurn(format string, turn any) bool {
 		return false
 	}
 	return json.Unmarshal(state.Turn, turn) == nil
+}
+
+// seal fits the message's ProviderState to its content and tool calls as they
+// are now. A message without state has nothing to seal.
+func (m *Message) seal() error {
+	if len(m.ProviderState) == 0 {
+		return nil
+	}
+	var state providerState
+	if err := json.Unmarshal(m.ProviderState, &state); err != nil {
+		return fmt.Errorf("sealing the message's provider state: %w", err)
+	}
+	seal, err := m.fingerprint()
+	if err != nil {
+		return err
+	}
+	state.Seal = seal
+	m.ProviderState, err = json.Marshal(state)
+	return err
+}
+
+// edited reports whether the message's content or tool calls are no longer
+// what its ProviderState was sealed to. State without a seal fits any message.
+func (m Message) edited() bool {
+	var state providerState
+	if json.Unmarshal(m.ProviderState, &state) != nil || state.Seal == "" {
+		return false
+	}
+	fingerprint, err := m.fingerprint()
+	return err != nil || fingerprint != state.Seal
+}
+
+// fingerprint hashes the message's sealed fields. It hashes them as they read
+// once decoded from JSON, which is how a client's copy arrives: a message
+// sent back untouched then has the fingerprint it left with, however the
+// provider built it.
+func (m Message) fingerprint() (string, error) {
+	sent, err := json.Marshal(sealedFields{m.Content, m.ToolCalls})
+	if err != nil {
+		return "", fmt.Errorf("fingerprinting the message: %w", err)
+	}
+	var arrived sealedFields
+	if err := json.Unmarshal(sent, &arrived); err != nil {
+		return "", fmt.Errorf("fingerprinting the message: %w", err)
+	}
+	read, err := json.Marshal(arrived)
+	if err != nil {
+		return "", fmt.Errorf("fingerprinting the message: %w", err)
+	}
+	sum := sha256.Sum256(read)
+	return hex.EncodeToString(sum[:]), nil
 }
 
 // Response is the body of a successful POST /v1/chat response.

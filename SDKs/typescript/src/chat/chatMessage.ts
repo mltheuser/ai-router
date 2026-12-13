@@ -3,7 +3,8 @@ import type { ToolCall } from "./toolCall";
 /**
  * A message of a conversation, which is a `ChatMessage[]`. A caller writes
  * system, user and tool messages; assistant messages are the model's replies,
- * added to the conversation as received and never edited.
+ * added to the conversation as received and never edited: the router refuses
+ * a reply whose content or tool calls are not the ones it returned.
  */
 export interface ChatMessage {
   role: ChatRole;

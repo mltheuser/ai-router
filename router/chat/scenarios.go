@@ -217,7 +217,9 @@ func runReasoning(ctx context.Context, url string, m Model, res *router.Result) 
 // tool loop. The same follow-up request is sent twice: with the assistant
 // message as the router returned it, and with that message's provider state
 // removed. Reasoning that reaches the model is part of the prompt, so the
-// first request must count more prompt tokens than the second.
+// first request must count more prompt tokens than the second. Between the
+// two, the router must refuse the message with a tool call cut out of it: the
+// provider would replay that call from the state.
 func runReasoningReplay(ctx context.Context, url string, m Model, res *router.Result) {
 	messages := []Message{{Role: RoleUser, Content: TextContent(petPuzzle +
 		"Work it out, then report the solution by calling the record_answer tool. " +
@@ -269,6 +271,20 @@ func runReasoningReplay(ctx context.Context, url string, m Model, res *router.Re
 		return
 	}
 	res.Pass("assistant message replayed as received")
+
+	cut := resp.Message
+	cut.ToolCalls = cut.ToolCalls[:len(cut.ToolCalls)-1]
+	_, err = followUp(cut)
+	var refusal *httpx.Error
+	switch {
+	case err == nil:
+		res.Fail("edited assistant message refused", "the request went through")
+		return
+	case !errors.As(err, &refusal) || refusal.Message != editedMessage(len(messages)).Message:
+		res.Fail("edited assistant message refused", "refused, but not by the router's check: "+err.Error())
+		return
+	}
+	res.Pass("edited assistant message refused")
 
 	stateless := resp.Message
 	stateless.ProviderState = nil

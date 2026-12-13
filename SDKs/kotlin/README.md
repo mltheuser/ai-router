@@ -44,9 +44,8 @@ list again. Settings are a plain value, so a conversation may change model or
 effort between requests. Demonstrates the sampling parameters (`temperature`,
 `maxTokens`, …) of `ChatSettings`.
 
-Never edit a reply before sending it back. Its `providerState` records the
-message as the provider generated it and the provider
-replays the message from it.
+The router refuses edited replies. Its `providerState` records the
+message as the provider generated it.
 
 See [MultiTurnExample.kt](src/test/kotlin/ai/router/sdk/examples/MultiTurnExample.kt).
 

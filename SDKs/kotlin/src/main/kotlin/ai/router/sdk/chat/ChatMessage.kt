@@ -7,7 +7,8 @@ import kotlinx.serialization.json.JsonElement
 /**
  * A message of a conversation, which is a `List<ChatMessage>`. A caller
  * writes system, user and tool messages; assistant messages are the model's
- * replies, added to the conversation as received and never edited.
+ * replies, added to the conversation as received and never edited: the router
+ * refuses a reply whose content or tool calls are not the ones it returned.
  */
 @Serializable
 public data class ChatMessage(
