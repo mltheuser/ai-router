@@ -36,7 +36,7 @@ var models = []model{
 	{id: "claude-opus-5-5", api: anthropicAPI, contextWindow: 1_000_000, outputLimit: 128_000},
 	{id: "claude-fable-5-2", api: anthropicAPI, contextWindow: 1_000_000, outputLimit: 128_000},
 	{id: "claude-sonnet-5-5", api: anthropicAPI, contextWindow: 1_000_000, outputLimit: 128_000},
-	{id: "gpt-6.2-astra", api: openAIAPI, contextWindow: 922_000},
+	{id: "gpt-6.3-astra", api: openAIAPI, contextWindow: 922_000},
 	{id: "gpt-6.2-sol", api: openAIAPI, contextWindow: 922_000},
 	{id: "gpt-6-luna", api: openAIAPI, contextWindow: 922_000},
 	{id: "gemini-4-carbon", api: vertexAPI, contextWindow: 1_048_576},
