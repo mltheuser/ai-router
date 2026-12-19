@@ -80,6 +80,10 @@ reads the answer into the class, strictly. The schema carries exactly what the c
 class with [`@NoAdditionalProperties`](src/main/kotlin/ai/router/sdk/schema/NoAdditionalProperties.kt)
 to rule out properties beyond those declared; some providers require it.
 
+For a caller-supplied JSON Schema, set `responseFormat` to `JsonSchema(name, schema)`
+with a `JsonObject` as `schema`. The provider supplies the final answer in
+`response.message.text`; the SDK does not validate it against the schema.
+
 See [StructuredOutputExample.kt](src/test/kotlin/ai/router/sdk/examples/StructuredOutputExample.kt).
 
 ### Reasoning

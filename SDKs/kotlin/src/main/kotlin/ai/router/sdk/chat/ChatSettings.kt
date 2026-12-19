@@ -8,7 +8,7 @@ public data class ChatSettings(
     val model: String,
     val reasoningEffort: ReasoningEffort,
     val tools: List<ToolDefinition> = emptyList(),
-    val responseFormat: ResponseFormat<*>? = null,
+    val responseFormat: ChatResponseFormat? = null,
     val temperature: Double? = null,
     val topP: Double? = null,
     val maxTokens: Int? = null,

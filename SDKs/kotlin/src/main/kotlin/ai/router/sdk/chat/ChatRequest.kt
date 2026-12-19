@@ -25,7 +25,7 @@ internal data class ChatRequest(
         presencePenalty = settings.presencePenalty,
         temperature = settings.temperature,
         topP = settings.topP,
-        responseFormat = settings.responseFormat?.toWire(),
+        responseFormat = settings.responseFormat?.let { ResponseFormatWire("json_schema", it.toJsonSchema()) },
         reasoningEffort = settings.reasoningEffort,
         tools = settings.tools.ifEmpty { null },
     )

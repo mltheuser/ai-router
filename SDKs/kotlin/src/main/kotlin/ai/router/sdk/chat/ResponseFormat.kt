@@ -7,6 +7,19 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
+public sealed interface ChatResponseFormat {
+    public fun toJsonSchema(): JsonSchema
+}
+
+@Serializable
+public data class JsonSchema(
+    val name: String,
+    val schema: JsonObject,
+    val description: String? = null,
+) : ChatResponseFormat {
+    override fun toJsonSchema(): JsonSchema = this
+}
+
 /**
  * Asks the model to answer with JSON of [serializer]'s schema, sent as the
  * request's `response_format`. The schema carries exactly what the classes
@@ -17,7 +30,7 @@ public data class ResponseFormat<T>(
     val serializer: KSerializer<T>,
     val name: String = serializer.descriptor.serialName.substringAfterLast('.'),
     val description: String? = null,
-) {
+) : ChatResponseFormat {
     /**
      * The text of [response]'s message, decoded into [T]. Decoding is strict
      * and throws a `SerializationException` if the text does not match the
@@ -26,21 +39,11 @@ public data class ResponseFormat<T>(
      */
     public fun decode(response: ChatResponse): T = Json.decodeFromString(serializer, response.message.text)
 
-    internal fun toWire(): ResponseFormatWire = ResponseFormatWire(
-        type = "json_schema",
-        jsonSchema = JsonSchemaSpec(name, description, SchemaGenerator.generate(serializer)),
-    )
+    override fun toJsonSchema(): JsonSchema = JsonSchema(name, SchemaGenerator.generate(serializer), description)
 }
 
 @Serializable
 internal data class ResponseFormatWire(
     val type: String,
-    @SerialName("json_schema") val jsonSchema: JsonSchemaSpec,
-)
-
-@Serializable
-internal data class JsonSchemaSpec(
-    val name: String,
-    val description: String? = null,
-    val schema: JsonObject,
+    @SerialName("json_schema") val jsonSchema: JsonSchema,
 )
