@@ -26,3 +26,8 @@ chat:
     features: [tools, vision, structured_output]
     cost_per_m_input: 1.50
     cost_per_m_output: 7.50
+
+  gemini-helium:
+    features: [tools, vision, structured_output]
+    cost_per_m_input: 1.50
+    cost_per_m_output: 7.50
