@@ -33,7 +33,8 @@ type generationConfig struct {
 }
 
 type thinkingConfig struct {
-	ThinkingLevel   string `json:"thinkingLevel"`
+	ThinkingLevel   string `json:"thinkingLevel,omitempty"`
+	ThinkingBudget  *int   `json:"thinkingBudget,omitempty"`
 	IncludeThoughts bool   `json:"includeThoughts"`
 }
 
@@ -41,10 +42,7 @@ func toGenerateContentRequest(req *chat.Request) *generateContentRequest {
 	gReq := &generateContentRequest{
 		Store: false,
 		GenerationConfig: generationConfig{
-			ThinkingConfig: thinkingConfig{
-				ThinkingLevel:   thinkingLevel(req.ReasoningEffort),
-				IncludeThoughts: true,
-			},
+			ThinkingConfig:  thinkingFor(req.ReasoningEffort),
 			MaxOutputTokens: req.MaxTokens,
 		},
 	}
@@ -97,12 +95,12 @@ func toGenerateContentRequest(req *chat.Request) *generateContentRequest {
 	return gReq
 }
 
-// Gemini cannot switch thinking off; "MINIMAL" is its lowest level.
-func thinkingLevel(effort chat.ReasoningEffort) string {
+func thinkingFor(effort chat.ReasoningEffort) thinkingConfig {
+	// MINIMAL still allows reasoning. A zero budget requests none.
 	if effort == chat.ReasoningEffortNone {
-		return "MINIMAL"
+		return thinkingConfig{ThinkingBudget: new(int)}
 	}
-	return strings.ToUpper(string(effort))
+	return thinkingConfig{ThinkingLevel: strings.ToUpper(string(effort)), IncludeThoughts: true}
 }
 
 // modelParts replays an assistant message as Gemini generated it: thought
